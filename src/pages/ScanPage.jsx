@@ -29,7 +29,7 @@ const analyzeSteps = [
 
 export default function ScanPage() {
     const navigate = useNavigate();
-    const { currentUser, fetchUserProfile } = useAuth();
+    const { currentUser, userProfile, fetchUserProfile } = useAuth();
     const [step, setStep] = useState('upload'); // upload, analyzing, result
     const [selectedCat, setSelectedCat] = useState(null);
     const [hasImage, setHasImage] = useState(false);
@@ -160,6 +160,7 @@ export default function ScanPage() {
                     const saved = await saveItem(currentUser.uid, {
                         ...parsedResult,
                         category: selectedCat,
+                        sellerName: userProfile?.name || currentUser.displayName || 'Green User',
                     });
                     setSavedItem(saved);
                     // Refresh user profile to get updated coins
@@ -456,7 +457,9 @@ export default function ScanPage() {
                             className="btn btn-primary btn-lg"
                             style={{ width: '100%', marginTop: 20 }}
                             onClick={() => {
-                                if (aiResult.route === 'bidding') navigate('/bidding');
+                                if (aiResult.route === 'bidding') {
+                                    navigate(savedItem?.id ? `/bidding?itemId=${savedItem.id}` : '/bidding');
+                                }
                                 else if (selectedCat === 'food') navigate('/food');
                                 else if (selectedCat === 'electronics') navigate('/electronics');
                                 else navigate('/recyclables');
@@ -468,6 +471,15 @@ export default function ScanPage() {
                                 <><ArrowRight size={16} /> {aiResult.routeLabel}</>
                             )}
                         </button>
+                        {aiResult.route === 'bidding' && savedItem?.id && (
+                            <button
+                                className="btn btn-secondary"
+                                style={{ width: '100%', marginTop: 10 }}
+                                onClick={() => navigate(`/direct-deal?itemId=${savedItem.id}`)}
+                            >
+                                Or Negotiate Direct Deal (1-on-1)
+                            </button>
+                        )}
                     </motion.div>
                 )}
             </AnimatePresence>

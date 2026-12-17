@@ -1,11 +1,18 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-    Shield, Star, MapPin, Truck, CheckCircle, ChevronRight,
-    ArrowRight, Coins, X, MessageSquare, Eye, TrendingUp,
-    ArrowUpDown, Handshake, Package
+    Shield, Star, MapPin, Truck, CheckCircle,
+    ArrowRight, Coins, X, MessageSquare, Eye,
+    ArrowUpDown, Handshake
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+    getItemById,
+    acceptBidOnItem,
+    addTransaction,
+    updateUserStats,
+} from '../services/database';
 
 const fadeUp = (d = 0) => ({
     initial: { opacity: 0, y: 18 },
@@ -43,11 +50,20 @@ const merchants = [
 
 export default function DirectDealPage() {
     const navigate = useNavigate();
-    const [step, setStep] = useState('select'); // select | offer | counter | accepted
+    const [searchParams] = useSearchParams();
+    const itemId = searchParams.get('itemId');
+    const { currentUser, fetchUserProfile } = useAuth();
+    const [linkedItem, setLinkedItem] = useState(null);
+    const [step, setStep] = useState('select'); // select | waiting | offer | counter-waiting | inspection | accepted
     const [selectedMerchant, setSelectedMerchant] = useState(null);
     const [merchantOffer, setMerchantOffer] = useState(null);
     const [counterAmount, setCounterAmount] = useState('');
-    const [finalDeal, setFinalDeal] = useState(null);
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (!itemId) return;
+        getItemById(itemId).then(setLinkedItem).catch(() => {});
+    }, [itemId]);
 
     const handleSelectMerchant = (merchant) => {
         setSelectedMerchant(merchant);
@@ -57,11 +73,44 @@ export default function DirectDealPage() {
             const offer = Math.floor(Math.random() * 200) + 400;
             setMerchantOffer(offer);
             setStep('offer');
-        }, 2000);
+        }, 1600);
     };
 
-    const handleAcceptOffer = () => {
-        setFinalDeal({ amount: merchantOffer, type: 'accepted' });
+    const handleAcceptOffer = async () => {
+        if (!selectedMerchant || saving) return;
+        setSaving(true);
+        try {
+            if (currentUser) {
+                const bidRecord = {
+                    merchantId: `direct_${selectedMerchant.id}`,
+                    merchant: selectedMerchant.name,
+                    location: selectedMerchant.location,
+                    rating: selectedMerchant.rating,
+                    reviews: selectedMerchant.reviews,
+                    verified: true,
+                    bid: merchantOffer,
+                    pickup: 'Within 24 hours',
+                    method: 'Direct Recovery Agreement',
+                    speciality: selectedMerchant.speciality,
+                };
+                if (linkedItem?.id && linkedItem.userId === currentUser.uid) {
+                    await acceptBidOnItem(linkedItem.id, linkedItem.title, currentUser.uid, bidRecord, 150);
+                } else {
+                    const label = linkedItem?.title || 'Recyclable Material';
+                    await addTransaction(currentUser.uid, {
+                        type: 'earn',
+                        coins: 150,
+                        reason: `Bid accepted: ${label} → ${selectedMerchant.name} (₹${merchantOffer})`,
+                        emoji: '🤝',
+                    });
+                    await updateUserStats(currentUser.uid, { greenCoins: 150, co2Reduced: 2 });
+                }
+                await fetchUserProfile(currentUser.uid);
+            }
+        } catch (err) {
+            console.error('Failed to save direct deal:', err);
+        }
+        setSaving(false);
         setStep('accepted');
     };
 
@@ -154,7 +203,9 @@ export default function DirectDealPage() {
         <div className="page-container">
             <motion.div {...fadeUp(0)}>
                 <h2 style={s.pageTitle}>Smart Deal Mode</h2>
-                <p style={s.pageDesc}>Direct Recovery Agreement with verified merchants</p>
+                <p style={s.pageDesc}>
+                    {linkedItem ? `Direct deal for: ${linkedItem.aiAnalysis?.icon || '📦'} ${linkedItem.title}` : 'Direct Recovery Agreement with verified merchants'}
+                </p>
             </motion.div>
 
             {/* How It Works */}
@@ -277,8 +328,9 @@ export default function DirectDealPage() {
                             style={{ width: '100%', background: 'linear-gradient(135deg, #10b981, #059669)', color: '#fff', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}
                             whileTap={{ scale: 0.97 }}
                             onClick={handleAcceptOffer}
+                            disabled={saving}
                         >
-                            <CheckCircle size={18} /> Accept Offer — ₹{merchantOffer}
+                            <CheckCircle size={18} /> {saving ? 'Confirming Deal...' : `Accept Offer — ₹${merchantOffer}`}
                         </motion.button>
 
                         {/* Counter Offer */}

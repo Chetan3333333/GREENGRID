@@ -26,6 +26,7 @@ export async function saveItem(userId, itemData) {
     const newItemRef = push(itemsRef);
     const item = {
         userId,
+        sellerName: itemData.sellerName || 'Green User',
         title: itemData.title || 'Unknown Item',
         category: itemData.category || 'general',
         aiAnalysis: {
@@ -101,6 +102,91 @@ export async function getListedItems() {
 export async function updateItemStatus(itemId, newStatus) {
     const itemRef = ref(database, `items/${itemId}`);
     await update(itemRef, { status: newStatus, updatedAt: new Date().toISOString() });
+}
+
+/**
+ * Get a single item by ID
+ */
+export async function getItemById(itemId) {
+    if (!itemId) return null;
+    const itemRef = ref(database, `items/${itemId}`);
+    const snapshot = await get(itemRef);
+    if (!snapshot.exists()) return null;
+    return { id: itemId, ...snapshot.val() };
+}
+
+/**
+ * Listen to a single item (and its bids) in real time
+ */
+export function listenToItem(itemId, callback) {
+    if (!itemId) return () => {};
+    const itemRef = ref(database, `items/${itemId}`);
+    onValue(itemRef, (snapshot) => {
+        if (!snapshot.exists()) {
+            callback(null);
+            return;
+        }
+        const val = snapshot.val();
+        const bidsMap = val.bids || {};
+        const bidsList = Object.entries(bidsMap)
+            .map(([id, b]) => ({ id, ...b }))
+            .sort((a, b) => (b.bid || 0) - (a.bid || 0));
+        callback({ id: itemId, ...val, bidsList });
+    });
+    return () => off(itemRef);
+}
+
+/**
+ * Place a real merchant (or demo) bid on an item in Firebase
+ */
+export async function placeBidOnItem(itemId, bidData) {
+    const bidsRef = ref(database, `items/${itemId}/bids`);
+    const newBidRef = push(bidsRef);
+    const bid = {
+        merchantId: bidData.merchantId || 'demo',
+        merchant: bidData.merchant || 'Certified Recycler',
+        location: bidData.location || 'India',
+        rating: bidData.rating || 4.8,
+        reviews: bidData.reviews || 120,
+        verified: true,
+        bid: Number(bidData.bid) || 0,
+        pickup: bidData.pickup || '2 hours',
+        method: bidData.method || 'Certified material recovery',
+        speciality: bidData.speciality || 'Verified Recycler',
+        isDemo: Boolean(bidData.isDemo),
+        createdAt: new Date().toISOString(),
+    };
+    await set(newBidRef, bid);
+    await update(ref(database, `items/${itemId}`), {
+        status: 'bidding',
+        updatedAt: new Date().toISOString(),
+    });
+    return { id: newBidRef.key, ...bid };
+}
+
+/**
+ * Accept a bid on an item: mark sold and credit seller wallet
+ */
+export async function acceptBidOnItem(itemId, itemTitle, sellerId, bid, bonusCoins = 200) {
+    await update(ref(database, `items/${itemId}`), {
+        status: 'sold',
+        acceptedBid: bid,
+        soldAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+    });
+
+    if (sellerId) {
+        await addTransaction(sellerId, {
+            type: 'earn',
+            coins: bonusCoins,
+            reason: `Bid accepted: ${itemTitle} → ${bid.merchant} (₹${bid.bid})`,
+            emoji: '⚡',
+        });
+        await updateUserStats(sellerId, {
+            greenCoins: bonusCoins,
+            co2Reduced: 2,
+        });
+    }
 }
 
 // ============================================

@@ -39,6 +39,7 @@ const router = createBrowserRouter([
       { path: 'credit-score', element: <ProtectedRoute><CreditScorePage /></ProtectedRoute> },
       { path: 'marketplace', element: <ProtectedRoute><MarketplacePage /></ProtectedRoute> },
       { path: 'bidding', element: <ProtectedRoute><BiddingPage /></ProtectedRoute> },
+      { path: 'bidding/:itemId', element: <ProtectedRoute><BiddingPage /></ProtectedRoute> },
       { path: 'direct-deal', element: <ProtectedRoute><DirectDealPage /></ProtectedRoute> },
       { path: 'chatbot', element: <ProtectedRoute><ChatbotPage /></ProtectedRoute> },
       { path: 'profile', element: <ProtectedRoute><ProfilePage /></ProtectedRoute> },

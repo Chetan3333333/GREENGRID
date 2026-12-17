@@ -47,6 +47,7 @@ export default function MarketplacePage() {
     const { userProfile } = useAuth();
 
     const greenCoins = userProfile?.greenCoins ?? 0;
+    const isMerchant = userProfile?.role === 'merchant';
 
     // Listen for real-time items from the database
     useEffect(() => {
@@ -92,13 +93,23 @@ export default function MarketplacePage() {
             {/* Material Exchange Tab — NOW WITH REAL DATA */}
             {tab === 'exchange' && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                    {isMerchant && (
+                        <div className="card card-sm" style={{ marginBottom: 12, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Shield size={18} color="#10b981" />
+                            <div>
+                                <p style={{ fontWeight: 700, fontSize: '0.82rem', color: '#34d399' }}>Merchant Bidding Mode Active</p>
+                                <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Tap any open listing below to place a live ₹ bid</p>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Stat Banner */}
                     <div className="card card-sm" style={{ marginBottom: 14, background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'center' }}>
                             {[
                                 { val: String(liveItems.length), label: 'Total Listings' },
-                                { val: String(liveItems.filter(i => i.status === 'scanned').length), label: 'New Scans' },
-                                { val: String(liveItems.filter(i => i.aiAnalysis?.route === 'bidding').length), label: 'For Bidding' },
+                                { val: String(liveItems.filter(i => i.status !== 'sold').length), label: 'Open for Bids' },
+                                { val: String(liveItems.filter(i => i.status === 'sold').length), label: 'Deals Closed' },
                             ].map((stat, i) => (
                                 <div key={i}>
                                     <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#fbbf24' }}>{stat.val}</span>
@@ -130,7 +141,9 @@ export default function MarketplacePage() {
                         </div>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {liveItems.map((item, i) => (
+                            {liveItems.map((item, i) => {
+                                const bidCount = item.bids ? Object.keys(item.bids).length : 0;
+                                return (
                                 <motion.div
                                     key={item.id}
                                     className="card card-sm"
@@ -138,7 +151,7 @@ export default function MarketplacePage() {
                                     initial={{ opacity: 0, x: -10 }}
                                     animate={{ opacity: 1, x: 0 }}
                                     transition={{ delay: i * 0.05 }}
-                                    onClick={() => navigate('/bidding')}
+                                    onClick={() => navigate(`/bidding?itemId=${item.id}`)}
                                     whileTap={{ scale: 0.98 }}
                                 >
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -146,7 +159,7 @@ export default function MarketplacePage() {
                                             <p style={{ fontWeight: 600, fontSize: '0.88rem' }}>
                                                 {item.aiAnalysis?.icon || '📦'} {item.title}
                                             </p>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                                                 <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
                                                     {item.category || 'general'}
                                                 </span>
@@ -154,11 +167,16 @@ export default function MarketplacePage() {
                                                     fontSize: '0.65rem',
                                                     padding: '2px 6px',
                                                     borderRadius: 4,
-                                                    background: item.status === 'scanned' ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)',
-                                                    color: item.status === 'scanned' ? '#10b981' : '#f59e0b',
+                                                    background: item.status === 'sold' ? 'rgba(59,130,246,0.15)' : item.status === 'bidding' ? 'rgba(245,158,11,0.15)' : 'rgba(16,185,129,0.15)',
+                                                    color: item.status === 'sold' ? '#60a5fa' : item.status === 'bidding' ? '#fbbf24' : '#10b981',
                                                 }}>
-                                                    {item.status}
+                                                    {item.status === 'sold' ? 'sold ✅' : item.status}
                                                 </span>
+                                                {bidCount > 0 && (
+                                                    <span style={{ fontSize: '0.68rem', color: '#34d399', fontWeight: 600 }}>
+                                                        {bidCount} bid{bidCount > 1 ? 's' : ''}
+                                                    </span>
+                                                )}
                                                 <span style={{ fontSize: '0.7rem', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 3 }}>
                                                     <Timer size={10} /> {timeAgo(item.createdAt)}
                                                 </span>
@@ -171,12 +189,13 @@ export default function MarketplacePage() {
                                                 </p>
                                             )}
                                             <p style={{ fontSize: '0.6rem', color: '#64748b' }}>
-                                                {item.aiAnalysis?.route === 'bidding' ? 'for bidding' : 'for donation'}
+                                                {item.status === 'sold' && item.acceptedBid ? `₹${item.acceptedBid.bid} accepted` : isMerchant ? 'tap to bid →' : 'view bids →'}
                                             </p>
                                         </div>
                                     </div>
                                 </motion.div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
 
