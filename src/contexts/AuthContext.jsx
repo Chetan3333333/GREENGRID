@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
@@ -22,6 +22,7 @@ export function AuthProvider({ children }) {
     const [currentUser, setCurrentUser] = useState(null);
     const [userProfile, setUserProfile] = useState(null);
     const [loading, setLoading] = useState(true);
+    const isRegisteringRef = useRef(false);
 
     // Create user document in Realtime Database
     async function createUserDocument(user, extraData = {}) {
@@ -63,11 +64,16 @@ export function AuthProvider({ children }) {
 
     // Register with email and password
     async function register(email, password, name, role = 'individual') {
-        const result = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(result.user, { displayName: name });
-        await createUserDocument(result.user, { name, role });
-        await fetchUserProfile(result.user.uid);
-        return result.user;
+        isRegisteringRef.current = true;
+        try {
+            const result = await createUserWithEmailAndPassword(auth, email, password);
+            await updateProfile(result.user, { displayName: name });
+            await createUserDocument(result.user, { name, role });
+            await fetchUserProfile(result.user.uid);
+            return result.user;
+        } finally {
+            isRegisteringRef.current = false;
+        }
     }
 
     // Login with email and password
@@ -96,7 +102,9 @@ export function AuthProvider({ children }) {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
             setCurrentUser(user);
             if (user) {
-                await fetchUserProfile(user.uid);
+                if (!isRegisteringRef.current) {
+                    await fetchUserProfile(user.uid);
+                }
             } else {
                 setUserProfile(null);
             }

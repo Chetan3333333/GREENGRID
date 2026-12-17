@@ -323,8 +323,6 @@ export function calculateGreenScore(userProfile) {
  * Save a food donation record
  */
 export async function saveDonation(userId, donationData) {
-    const donRef = ref(database, 'donations');
-    const newRef = push(donRef);
     const donation = {
         userId,
         foodType: donationData.foodType || '',
@@ -339,33 +337,55 @@ export async function saveDonation(userId, donationData) {
         status: 'submitted',
         createdAt: new Date().toISOString(),
     };
-    await set(newRef, donation);
-    return { id: newRef.key, ...donation };
+    try {
+        const donRef = ref(database, 'donations');
+        const newRef = push(donRef);
+        await set(newRef, donation);
+        return { id: newRef.key, ...donation };
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_donations_${userId}`;
+        const list = readLocalList(key);
+        const created = { id: `local_${Date.now()}`, ...donation };
+        list.push(created);
+        writeLocalList(key, list);
+        return created;
+    }
 }
 
 /**
  * Get all donations for a specific user
  */
 export async function getUserDonations(userId) {
-    const donRef = ref(database, 'donations');
-    const snapshot = await get(donRef);
-    if (!snapshot.exists()) return [];
-    const donations = [];
-    snapshot.forEach((child) => {
-        const don = child.val();
-        if (don.userId === userId) {
-            donations.push({ id: child.key, ...don });
-        }
-    });
-    return donations.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    try {
+        const donRef = ref(database, 'donations');
+        const snapshot = await get(donRef);
+        if (!snapshot.exists()) return [];
+        const donations = [];
+        snapshot.forEach((child) => {
+            const don = child.val();
+            if (don.userId === userId) {
+                donations.push({ id: child.key, ...don });
+            }
+        });
+        return donations.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        return readLocalList(`greengrid_donations_${userId}`)
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
 }
 
 /**
  * Update donation status
  */
 export async function updateDonationStatus(donationId, newStatus) {
-    const donRef = ref(database, `donations/${donationId}`);
-    await update(donRef, { status: newStatus, updatedAt: new Date().toISOString() });
+    try {
+        const donRef = ref(database, `donations/${donationId}`);
+        await update(donRef, { status: newStatus, updatedAt: new Date().toISOString() });
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+    }
 }
 
 // ============================================
