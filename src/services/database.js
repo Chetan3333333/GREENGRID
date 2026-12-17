@@ -372,42 +372,116 @@ export async function updateDonationStatus(donationId, newStatus) {
 // 🧊 FRIDGE TRACKER — Zero Waste Chef
 // ============================================
 
+function isPermissionDenied(err) {
+    const msg = String(err?.message || err?.code || '').toLowerCase();
+    return msg.includes('permission_denied') || msg.includes('permission denied');
+}
+
+function readLocalList(key) {
+    try {
+        return JSON.parse(localStorage.getItem(key) || '[]');
+    } catch {
+        return [];
+    }
+}
+
+function writeLocalList(key, items) {
+    try {
+        localStorage.setItem(key, JSON.stringify(items));
+    } catch {
+        // Ignore quota errors
+    }
+}
+
+function notifyFridgeLocal(userId) {
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('greengrid:fridge-updated', { detail: { userId } }));
+    }
+}
+
 export async function saveFridgeItem(userId, itemData) {
-    const fridgeRef = ref(database, `fridge/${userId}`);
-    const newRef = push(fridgeRef);
     const item = {
         ...itemData,
         addedAt: new Date().toISOString(),
         status: 'active',
     };
-    await set(newRef, item);
-    return { id: newRef.key, ...item };
+    try {
+        const fridgeRef = ref(database, `fridge/${userId}`);
+        const newRef = push(fridgeRef);
+        await set(newRef, item);
+        return { id: newRef.key, ...item };
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_fridge_${userId}`;
+        const list = readLocalList(key);
+        const created = { id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, ...item };
+        list.push(created);
+        writeLocalList(key, list);
+        notifyFridgeLocal(userId);
+        return created;
+    }
 }
 
 export async function getFridgeItems(userId) {
-    const fridgeRef = ref(database, `fridge/${userId}`);
-    const snapshot = await get(fridgeRef);
-    if (!snapshot.exists()) return [];
-    const items = [];
-    snapshot.forEach((child) => {
-        items.push({ id: child.key, ...child.val() });
-    });
-    return items.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+    try {
+        const fridgeRef = ref(database, `fridge/${userId}`);
+        const snapshot = await get(fridgeRef);
+        if (!snapshot.exists()) return [];
+        const items = [];
+        snapshot.forEach((child) => {
+            items.push({ id: child.key, ...child.val() });
+        });
+        return items.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        return readLocalList(`greengrid_fridge_${userId}`)
+            .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+    }
 }
 
 export async function deleteFridgeItem(userId, itemId) {
-    const itemRef = ref(database, `fridge/${userId}/${itemId}`);
-    await set(itemRef, null);
+    try {
+        const itemRef = ref(database, `fridge/${userId}/${itemId}`);
+        await set(itemRef, null);
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_fridge_${userId}`;
+        const filtered = readLocalList(key).filter((i) => i.id !== itemId);
+        writeLocalList(key, filtered);
+        notifyFridgeLocal(userId);
+    }
 }
 
 export async function updateFridgeItem(userId, itemId, updates) {
-    const itemRef = ref(database, `fridge/${userId}/${itemId}`);
-    await update(itemRef, updates);
+    try {
+        const itemRef = ref(database, `fridge/${userId}/${itemId}`);
+        await update(itemRef, updates);
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_fridge_${userId}`;
+        const next = readLocalList(key).map((i) => (i.id === itemId ? { ...i, ...updates } : i));
+        writeLocalList(key, next);
+        notifyFridgeLocal(userId);
+    }
 }
 
 export function listenToFridgeItems(userId, callback, onError) {
     if (!userId) return () => {};
     const fridgeRef = ref(database, `fridge/${userId}`);
+    const emitLocal = () => {
+        const local = readLocalList(`greengrid_fridge_${userId}`)
+            .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+        callback(local);
+    };
+    const onLocalEvent = (ev) => {
+        if (!ev?.detail?.userId || ev.detail.userId === userId) {
+            emitLocal();
+        }
+    };
+    if (typeof window !== 'undefined') {
+        window.addEventListener('greengrid:fridge-updated', onLocalEvent);
+    }
+
     onValue(
         fridgeRef,
         (snapshot) => {
@@ -420,10 +494,19 @@ export function listenToFridgeItems(userId, callback, onError) {
             callback(items.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate)));
         },
         (err) => {
+            if (isPermissionDenied(err)) {
+                emitLocal();
+                return;
+            }
             if (onError) onError(err);
         }
     );
-    return () => off(fridgeRef);
+    return () => {
+        off(fridgeRef);
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('greengrid:fridge-updated', onLocalEvent);
+        }
+    };
 }
 
 // ============================================
@@ -431,25 +514,41 @@ export function listenToFridgeItems(userId, callback, onError) {
 // ============================================
 
 export async function saveWasteLog(userId, logData) {
-    const wasteRef = ref(database, `wasteStats/${userId}`);
-    const newRef = push(wasteRef);
     const log = {
         ...logData,
         createdAt: new Date().toISOString(),
     };
-    await set(newRef, log);
-    return { id: newRef.key, ...log };
+    try {
+        const wasteRef = ref(database, `wasteStats/${userId}`);
+        const newRef = push(wasteRef);
+        await set(newRef, log);
+        return { id: newRef.key, ...log };
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_waste_${userId}`;
+        const list = readLocalList(key);
+        const created = { id: `local_${Date.now()}`, ...log };
+        list.push(created);
+        writeLocalList(key, list);
+        return created;
+    }
 }
 
 export async function getWasteStats(userId) {
-    const wasteRef = ref(database, `wasteStats/${userId}`);
-    const snapshot = await get(wasteRef);
-    if (!snapshot.exists()) return [];
-    const logs = [];
-    snapshot.forEach((child) => {
-        logs.push({ id: child.key, ...child.val() });
-    });
-    return logs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    try {
+        const wasteRef = ref(database, `wasteStats/${userId}`);
+        const snapshot = await get(wasteRef);
+        if (!snapshot.exists()) return [];
+        const logs = [];
+        snapshot.forEach((child) => {
+            logs.push({ id: child.key, ...child.val() });
+        });
+        return logs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        return readLocalList(`greengrid_waste_${userId}`)
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
 }
 
 // ============================================
@@ -496,36 +595,60 @@ export function listenToItems(callback) {
  * Save a new compost entry
  */
 export async function saveCompostEntry(userId, data) {
-    const compostRef = ref(database, `compost/${userId}`);
-    const newRef = push(compostRef);
-    await set(newRef, {
+    const entry = {
         ...data,
         status: data.status || 'active',
         createdAt: new Date().toISOString(),
-    });
-    return newRef.key;
+    };
+    try {
+        const compostRef = ref(database, `compost/${userId}`);
+        const newRef = push(compostRef);
+        await set(newRef, entry);
+        return newRef.key;
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_compost_${userId}`;
+        const list = readLocalList(key);
+        const id = `local_${Date.now()}`;
+        list.push({ id, ...entry });
+        writeLocalList(key, list);
+        return id;
+    }
 }
 
 /**
  * Get all compost entries for a user
  */
 export async function getCompostEntries(userId) {
-    const compostRef = ref(database, `compost/${userId}`);
-    const snapshot = await get(compostRef);
-    const entries = [];
-    if (snapshot.exists()) {
-        snapshot.forEach((child) => {
-            entries.push({ id: child.key, ...child.val() });
-        });
+    try {
+        const compostRef = ref(database, `compost/${userId}`);
+        const snapshot = await get(compostRef);
+        const entries = [];
+        if (snapshot.exists()) {
+            snapshot.forEach((child) => {
+                entries.push({ id: child.key, ...child.val() });
+            });
+        }
+        return entries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        return readLocalList(`greengrid_compost_${userId}`)
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }
-    return entries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 /**
  * Update compost entry status (e.g., from 'processing' to 'ready')
  */
 export async function updateCompostStatus(userId, entryId, status) {
-    const entryRef = ref(database, `compost/${userId}/${entryId}`);
-    await update(entryRef, { status, updatedAt: new Date().toISOString() });
+    try {
+        const entryRef = ref(database, `compost/${userId}/${entryId}`);
+        await update(entryRef, { status, updatedAt: new Date().toISOString() });
+    } catch (err) {
+        if (!isPermissionDenied(err)) throw err;
+        const key = `greengrid_compost_${userId}`;
+        const next = readLocalList(key).map((e) => (e.id === entryId ? { ...e, status, updatedAt: new Date().toISOString() } : e));
+        writeLocalList(key, next);
+    }
 }
 
