@@ -8,12 +8,13 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { addTransaction, updateUserStats, saveDonation, getUserDonations, updateDonationStatus } from '../services/database';
 import { useNavigate } from 'react-router-dom';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import ZeroWasteChef from '../components/ZeroWasteChef';
 import CompostWizard from '../components/CompostWizard';
-
-// Initialize Gemini AI
-const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY || '');
+import {
+    getGeminiModel,
+    dataUrlToGenerativePart,
+    parseGeminiJson,
+} from '../services/gemini';
 
 const fadeUp = (d = 0) => ({
     initial: { opacity: 0, y: 18 },
@@ -153,8 +154,7 @@ export default function FoodPage() {
         setAiError('');
         setAiResult(null);
         try {
-            const base64Data = imageBase64.split(',')[1];
-            const imagePart = { inlineData: { data: base64Data, mimeType: 'image/jpeg' } };
+            const imagePart = dataUrlToGenerativePart(imageBase64);
             const prompt = `You are an AI food analyzer for a food donation app. Analyze this food image and return ONLY a valid JSON object (no markdown backticks). Be accurate and practical.
             {
                 "foodType": "cooked" or "raw" or "packaged" or "fruits" (pick the best match),
@@ -167,11 +167,9 @@ export default function FoodPage() {
                 "safeForDonation": true or false,
                 "safetyNote": "This food appears fresh and safe for donation" (1 sentence)
             }`;
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const model = getGeminiModel();
             const result = await model.generateContent([prompt, imagePart]);
-            const text = result.response.text();
-            const clean = text.replace(/```json/g, '').replace(/```/g, '').trim();
-            const parsed = JSON.parse(clean);
+            const parsed = parseGeminiJson(result.response.text());
             setAiResult(parsed);
             // Auto-fill form fields
             if (parsed.foodType) setFoodType(parsed.foodType);
@@ -180,7 +178,7 @@ export default function FoodPage() {
             if (parsed.dietaryTags?.length) setTags(parsed.dietaryTags);
         } catch (err) {
             console.error('AI analysis failed:', err);
-            setAiError('AI analysis failed. Please fill in manually.');
+            setAiError(err?.message || 'AI analysis failed. Please fill in manually.');
         }
         setAiAnalyzing(false);
     }
@@ -190,19 +188,16 @@ export default function FoodPage() {
         setRecipeLoading(true);
         setRecipeResult(null);
         try {
-            const base64Data = imageBase64.split(',')[1];
-            const imagePart = { inlineData: { data: base64Data, mimeType: 'image/jpeg' } };
+            const imagePart = dataUrlToGenerativePart(imageBase64);
             const prompt = `You are a helpful chef AI. Look at this food image and suggest 3 quick recipes to use it before it goes to waste. Return ONLY a valid JSON array (no markdown backticks):
             [
                 { "name": "Banana Bread", "emoji": "\ud83c\udf5e", "time": "30 min", "difficulty": "Easy", "ingredients": "flour, sugar, eggs", "steps": "1. Mash bananas. 2. Mix ingredients. 3. Bake at 180°C for 30 mins." },
                 { "name": "Smoothie", "emoji": "\ud83e\udd64", "time": "5 min", "difficulty": "Easy", "ingredients": "milk, honey, ice", "steps": "1. Blend all ingredients. 2. Serve cold." },
                 { "name": "Pancakes", "emoji": "\ud83e\udd5e", "time": "15 min", "difficulty": "Easy", "ingredients": "flour, milk, butter", "steps": "1. Mix batter. 2. Cook on pan. 3. Serve with syrup." }
             ]`;
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const model = getGeminiModel();
             const result = await model.generateContent([prompt, imagePart]);
-            const text = result.response.text();
-            const clean = text.replace(/```json/g, '').replace(/```/g, '').trim();
-            setRecipeResult(JSON.parse(clean));
+            setRecipeResult(parseGeminiJson(result.response.text()));
         } catch (err) {
             console.error('Recipe AI failed:', err);
             setRecipeResult([{ name: 'Could not analyze', emoji: '❓', time: '-', difficulty: '-', ingredients: '-', steps: 'Please try again with a clearer photo.' }]);

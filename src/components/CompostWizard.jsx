@@ -4,10 +4,12 @@ import {
     Leaf, Sprout, Home, Truck, MapPin, Clock, ChevronRight, ArrowRight, ArrowLeft,
     CheckCircle, Plus, X, Loader2, Camera, RotateCcw, Calendar, AlertTriangle, Info
 } from 'lucide-react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { saveCompostEntry, getCompostEntries, updateCompostStatus, addTransaction, updateUserStats } from '../services/database';
-
-const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY || '');
+import {
+    getGeminiModel,
+    dataUrlToGenerativePart,
+    parseGeminiJson,
+} from '../services/gemini';
 
 // ── Waste Categories ──
 const wasteCategories = [
@@ -152,17 +154,15 @@ export default function CompostWizard({ userId }) {
             const base64 = ev.target.result;
             setWastePhoto(base64);
             try {
-                const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+                const model = getGeminiModel();
                 const prompt = `Analyze this photo of waste/food scraps. For each item you see, classify it as:
                 - "green" (nitrogen-rich: fresh peels, veggie scraps, coffee grounds)
                 - "brown" (carbon-rich: dry leaves, cardboard, paper)
                 - "reject" (NOT compostable: meat, dairy, plastic, metal)
                 Respond in JSON array format: [{"name": "item", "type": "green|brown|reject", "emoji": "🍌"}]`;
-                const imagePart = { inlineData: { data: base64.split(',')[1], mimeType: 'image/jpeg' } };
+                const imagePart = dataUrlToGenerativePart(base64);
                 const result = await model.generateContent([prompt, imagePart]);
-                const text = result.response.text();
-                const clean = text.replace(/```json/g, '').replace(/```/g, '').trim();
-                setAiScanResult(JSON.parse(clean));
+                setAiScanResult(parseGeminiJson(result.response.text()));
             } catch (err) {
                 console.error('AI scan error:', err);
                 setAiScanResult(null);

@@ -4,15 +4,15 @@ import {
     Loader2, Sparkles, Send, ChevronRight, Plus, X,
     Clock, Trophy, Flame, AlertTriangle, Trash2, Camera, ShoppingCart, BarChart3, Filter
 } from 'lucide-react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import {
     saveFridgeItem, getFridgeItems, deleteFridgeItem,
     saveWasteLog, getWasteStats
 } from '../services/database';
-
-// ── Step 1: Connect to Google Gemini AI ──
-// This creates a connection to Google's AI using your API key
-const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY || '');
+import {
+    getGeminiModel,
+    dataUrlToGenerativePart,
+    parseGeminiJson,
+} from '../services/gemini';
 
 // ── Step 2: Write the System Prompt ──
 // This tells the AI WHO it is and HOW to behave
@@ -154,7 +154,7 @@ export default function ZeroWasteChef({ userId }) {
         setChatLoading(true);
 
         try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const model = getGeminiModel();
 
             // Build the prompt parts array
             // For text-only: just send the text prompt
@@ -174,8 +174,7 @@ export default function ZeroWasteChef({ userId }) {
 
             // If photo is attached, add it as image data for Gemini to analyze
             if (photoBase64) {
-                const base64Data = photoBase64.split(',')[1];
-                parts.push({ inlineData: { data: base64Data, mimeType: 'image/jpeg' } });
+                parts.push(dataUrlToGenerativePart(photoBase64));
             }
 
             const result = await model.generateContent(parts);
@@ -219,37 +218,39 @@ export default function ZeroWasteChef({ userId }) {
         try {
             const reader = new FileReader();
             reader.onload = async (ev) => {
-                const base64Data = ev.target.result.split(',')[1];
-                const imagePart = { inlineData: { data: base64Data, mimeType: 'image/jpeg' } };
+                try {
+                    const imagePart = dataUrlToGenerativePart(ev.target.result);
 
-                const prompt = `You are a food scanner for a fridge tracker app. Analyze this food image and return ONLY a valid JSON array (no markdown backticks). For EACH visible food item, return:
+                    const prompt = `You are a food scanner for a fridge tracker app. Analyze this food image and return ONLY a valid JSON array (no markdown backticks). For EACH visible food item, return:
                 [
                     { "name": "Tomatoes", "emoji": "🍅", "category": "vegetable", "estimatedExpiryDays": 5, "quantity": "500g", "preservationTip": "Store at room temperature. Refrigerate only when very ripe." }
                 ]
                 Categories: vegetable, fruit, dairy, grain, protein, packaged, cooked, other.
                 Be accurate with expiry estimates for Indian climate.`;
 
-                const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-                const result = await model.generateContent([prompt, imagePart]);
-                const text = result.response.text();
-                const clean = text.replace(/```json/g, '').replace(/```/g, '').trim();
-                const items = JSON.parse(clean);
+                    const model = getGeminiModel();
+                    const result = await model.generateContent([prompt, imagePart]);
+                    const items = parseGeminiJson(result.response.text());
 
-                // Save each detected item to Firebase
-                for (const item of items) {
-                    const expDate = new Date();
-                    expDate.setDate(expDate.getDate() + (item.estimatedExpiryDays || 7));
-                    await saveFridgeItem(userId, {
-                        name: item.name,
-                        emoji: item.emoji || '🍽️',
-                        category: item.category || 'other',
-                        quantity: item.quantity || '',
-                        expiryDate: expDate.toISOString().split('T')[0],
-                        preservationTip: item.preservationTip || '',
-                    });
+                    // Save each detected item to Firebase
+                    for (const item of items) {
+                        const expDate = new Date();
+                        expDate.setDate(expDate.getDate() + (item.estimatedExpiryDays || 7));
+                        await saveFridgeItem(userId, {
+                            name: item.name,
+                            emoji: item.emoji || '🍽️',
+                            category: item.category || 'other',
+                            quantity: item.quantity || '',
+                            expiryDate: expDate.toISOString().split('T')[0],
+                            preservationTip: item.preservationTip || '',
+                        });
+                    }
+                    await loadFridge();
+                } catch (err) {
+                    console.error('Scan failed:', err);
+                } finally {
+                    setScanLoading(false);
                 }
-                await loadFridge();
-                setScanLoading(false);
             };
             reader.readAsDataURL(file);
         } catch (err) {

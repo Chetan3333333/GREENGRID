@@ -1,146 +1,169 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    Send, Bot, User, Sparkles, HelpCircle, Package,
-    ChevronRight, RotateCcw, Leaf, Shield, Zap
+    Send, Bot, User, HelpCircle, Package,
+    RotateCcw, ImagePlus, X, AlertCircle
 } from 'lucide-react';
+import {
+    isGeminiConfigured,
+    getGeminiModel,
+    dataUrlToGenerativePart,
+} from '../services/gemini';
 
-/* ─── AI Knowledge Base ─── */
-const productDB = {
-    phone: { name: 'Smartphone', hazard: 'Medium', materials: 'Lithium, Copper, Gold trace, Rare earth', condition: 'Non-functional', recoveryValue: '₹400 – ₹800', grade: 'B+', co2: '2.1kg', route: 'Material Exchange (Bidding)', tip: 'Remove SIM/SD cards before recycling. Battery must be handled separately by certified recyclers.' },
-    laptop: { name: 'Laptop', hazard: 'Medium', materials: 'Copper, Gold, Silver, Palladium, Aluminium', condition: 'Partially functional', recoveryValue: '₹800 – ₹2,500', grade: 'A', co2: '4.8kg', route: 'Material Exchange (Bidding)', tip: 'Wipe personal data before submission. PCB has the highest recovery value.' },
-    motherboard: { name: 'Motherboard / PCB', hazard: 'Low', materials: 'Gold pins, Copper traces, Silver, Tin', condition: 'Non-functional', recoveryValue: '₹600 – ₹1,400', grade: 'A+', co2: '3.2kg', route: 'Material Exchange (Premium)', tip: 'PCBs contain precious metals — never discard in general waste.' },
-    battery: { name: 'Li-ion Battery', hazard: '⚠️ High', materials: 'Lithium, Cobalt, Nickel, Manganese', condition: 'End-of-life', recoveryValue: '₹100 – ₹300', grade: 'C (Hazardous)', co2: '5.6kg', route: 'Certified Hazardous Recycling Only', tip: 'NEVER puncture or incinerate. Must be handled by certified e-waste recyclers only.' },
-    plastic: { name: 'PET Plastic', hazard: 'Low', materials: 'Polyethylene Terephthalate', condition: 'Recyclable', recoveryValue: '₹50 – ₹80/kg', grade: 'A', co2: '1.5kg/kg', route: 'Material Exchange or Recycling Center', tip: 'Clean and remove labels for better grading. Separate by color if possible.' },
-    newspaper: { name: 'Newspaper / Paper', hazard: 'None', materials: 'Cellulose fiber, Ink', condition: 'Recyclable', recoveryValue: '₹15 – ₹25/kg', grade: 'B+', co2: '0.9kg/kg', route: 'Material Exchange or Direct Recycler', tip: 'Keep dry and bundle neatly. Wet paper loses Grade and value.' },
-    glass: { name: 'Glass Bottles', hazard: 'Low (sharp)', materials: 'Silica, Soda ash, Limestone', condition: 'Recyclable', recoveryValue: '₹8 – ₹15/kg', grade: 'A', co2: '0.6kg/kg', route: 'Recycling Center', tip: 'Separate by color (clear/green/amber) for better pricing.' },
-    aluminium: { name: 'Aluminium Cans', hazard: 'None', materials: 'Aluminium alloy', condition: 'Recyclable', recoveryValue: '₹80 – ₹120/kg', grade: 'A+', co2: '8.0kg/kg', route: 'Material Exchange (High demand)', tip: 'Aluminium is infinitely recyclable. Crush cans to save space.' },
-    clothes: { name: 'Textile / Clothes', hazard: 'None', materials: 'Cotton, Polyester, Nylon', condition: 'Reusable / Recyclable', recoveryValue: '₹10 – ₹40/kg', grade: 'B', co2: '1.2kg/kg', route: 'Donate (if usable) or Textile Recycler', tip: 'Functional clothes should be donated to NGOs for maximum social impact.' },
-    ewaste: { name: 'General E-Waste', hazard: 'Medium', materials: 'Mixed metals, Plastics, Glass', condition: 'End-of-life', recoveryValue: '₹200 – ₹1,000', grade: 'B', co2: '3.5kg', route: 'Material Exchange or Certified Pickup', tip: 'Use GreenGrid AI Scanner for detailed material breakdown and best routing.' },
+/* ─── Mode System Prompts ─── */
+const SYSTEM_PROMPTS = {
+    product: `You are GreenGrid AI — an expert circular-economy, e-waste, and recycling material evaluator for India.
+When the user describes a product/material (or sends an image of one), analyze it and reply concisely using this clear format:
+🧪 **AI Material Analysis: <Item Name>**
+📊 **Condition:** <Assess or state assumed condition>
+⚠️ **Hazard Level:** <None / Low / Medium / High + brief reason>
+🔬 **Recoverable Materials:** <Key metals/polymers/components>
+💰 **Estimated Recovery Value:** <Realistic Indian market range in ₹, or ₹/kg>
+📈 **Recyclability Grade:** <A+ / A / B+ / B / C>
+🌍 **CO₂ Impact:** <Estimated kg CO₂ saved by recycling vs landfill>
+🚀 **Recommended GreenGrid Route:** <Material Exchange (Bidding) / Smart Deal / NGO Donation / Certified Hazardous Recycling / Composting>
+💡 **Preparation Tip:** <1–2 practical tips before pickup or drop-off>
+
+If the user asks a follow-up question about that item, answer directly and practically without repeating the full template unless asked about a new item.`,
+
+    doubt: `You are GreenGrid AI — the helpful assistant for the GreenGrid Smart Recycling & Circular Value Platform (India).
+Answer user questions clearly, accurately, and concisely. Keep responses structured with emojis and short bullet points.
+
+Platform knowledge you should use when answering GreenGrid-specific questions:
+- **What is GreenGrid?** An AI-powered circular economy & waste recovery platform connecting waste owners with verified recyclers and NGOs. Unlike P2P resale sites (like OLX) for usable goods, GreenGrid focuses on end-of-life resource recovery, hazard detection, and verified recycling.
+- **AI Material Evaluator (Scan):** Users capture/upload a photo; Gemini Vision identifies materials, condition, hazard level, estimated ₹ value, and routes items to NGO Donation (reusable/fresh food) or Material Exchange Bidding (e-waste, plastics, metals, paper).
+- **Material Exchange (Live Bidding) & Smart Deal:** Certified merchants compete via live bids for posted materials, or users negotiate 1-on-1 via Smart Deal (Accept, Counter-offer, or Inspection).
+- **Rewards (₹ + GreenCoins + Green Score):** Users earn real ₹ payouts from accepted recycler bids plus GreenCoins for scans, donations, and composting, redeemable in the Eco Shop. Green Credit Score (0–900) reflects items recycled, donations, and GreenCoins.
+- **Food Rescue & Zero Waste Chef:** Connects edible surplus food with nearby NGOs, includes an AI Fridge Tracker & Zero Waste Chef for Indian leftovers, and a Compost Wizard for organic scraps.`,
 };
 
-const faqDB = [
-    { q: 'what is greengrid', a: 'GreenGrid is an AI-Powered Smart Recycling Exchange. We help you evaluate waste materials, connect with certified recyclers through competitive bidding, and earn rewards for responsible recycling. Think of it as a circular economy platform — not a marketplace like OLX.' },
-    { q: 'how does bidding work', a: 'When you post material to our exchange:\n\n1️⃣ AI evaluates your material (condition, hazard, recovery value)\n2️⃣ Certified recyclers place competitive bids\n3️⃣ You accept the best bid\n4️⃣ Free doorstep pickup is scheduled\n5️⃣ Payment credited to your wallet\n\nAll merchants are verified — no unregulated buyers.' },
-    { q: 'how do i earn', a: 'You can earn in two ways:\n\n💰 **Cash (₹)** — From accepted bids on Material Exchange\n🪙 **GreenCoins** — From donations, recycling, and eco actions\n\nGreenCoins can be redeemed in our Eco Shop for sustainable products.' },
-    { q: 'what is smart deal', a: 'Smart Deal Mode is a one-to-one Direct Recovery Agreement. Instead of open bidding, you:\n\n1. Select a verified merchant\n2. Receive a price offer\n3. Accept, Counter-offer, or Request Inspection\n4. Confirm → Pickup → Payment\n\nIdeal for quick sales or bulk deals.' },
-    { q: 'how is this different from olx', a: 'Great question! Key differences:\n\n| | OLX | GreenGrid |\n|---|---|---|\n| Parties | Consumer ↔ Consumer | Waste owner ↔ Certified Recyclers |\n| Items | Usable products | End-of-life materials |\n| Goal | Resale | Resource Recovery |\n| AI | None | Material evaluation + routing |\n| Safety | Self-managed | Verified merchants only |' },
-    { q: 'what is green score', a: 'Your Green Credit Score (0–900) measures your sustainability impact. It increases when you:\n\n✅ Recycle materials responsibly\n✅ Donate to NGOs\n✅ Use the Material Exchange\n✅ Reduce CO₂ footprint\n\nHigher scores unlock better rewards and merchant access.' },
-    { q: 'is it safe', a: 'Absolutely! GreenGrid ensures safety through:\n\n🛡️ All merchants are certified and verified\n🔒 Structured transactions — no free chatting\n📋 AI hazard detection for dangerous materials\n🚛 Insured doorstep pickup\n💳 Secure wallet payments' },
-    { q: 'what materials can i recycle', a: 'GreenGrid accepts:\n\n📱 Electronics & E-Waste (phones, laptops, PCBs)\n🧴 Plastics (PET, HDPE, PP)\n📦 Paper & Cardboard\n🥫 Metals (aluminium, copper, steel)\n🫙 Glass\n👕 Textiles\n🔋 Batteries (certified handling)\n🍎 Food waste (composting)\n\nUse our AI Scanner for detailed analysis!' },
-];
-
-function matchProduct(text) {
-    const lower = text.toLowerCase();
-    for (const [key, val] of Object.entries(productDB)) {
-        if (lower.includes(key)) return val;
-    }
-    if (lower.includes('mobile') || lower.includes('iphone') || lower.includes('samsung')) return productDB.phone;
-    if (lower.includes('computer') || lower.includes('pc') || lower.includes('macbook')) return productDB.laptop;
-    if (lower.includes('pcb') || lower.includes('circuit')) return productDB.motherboard;
-    if (lower.includes('bottle') && lower.includes('glass')) return productDB.glass;
-    if (lower.includes('bottle') || lower.includes('pet')) return productDB.plastic;
-    if (lower.includes('can') || lower.includes('metal') || lower.includes('steel')) return productDB.aluminium;
-    if (lower.includes('paper') || lower.includes('cardboard') || lower.includes('news')) return productDB.newspaper;
-    if (lower.includes('cloth') || lower.includes('shirt') || lower.includes('textile') || lower.includes('fabric')) return productDB.clothes;
-    if (lower.includes('electronic') || lower.includes('device') || lower.includes('gadget')) return productDB.ewaste;
-    return null;
-}
-
-function matchFAQ(text) {
-    const lower = text.toLowerCase();
-    let best = null, bestScore = 0;
-    for (const faq of faqDB) {
-        const words = faq.q.split(' ');
-        let score = 0;
-        for (const w of words) {
-            if (lower.includes(w)) score++;
-        }
-        if (score > bestScore) { bestScore = score; best = faq; }
-    }
-    return bestScore >= 2 ? best : null;
-}
-
-function formatProductResult(p) {
-    return `🧪 **AI Material Analysis: ${p.name}**\n\n` +
-        `📊 **Condition:** ${p.condition}\n` +
-        `⚠️ **Hazard Level:** ${p.hazard}\n` +
-        `🔬 **Materials:** ${p.materials}\n` +
-        `💰 **Recovery Value:** ${p.recoveryValue}\n` +
-        `📈 **Grade:** ${p.grade}\n` +
-        `🌍 **CO₂ Impact:** ${p.co2} saved\n` +
-        `🚀 **Recommended Route:** ${p.route}\n\n` +
-        `💡 **Tip:** ${p.tip}`;
-}
+const WELCOME_MESSAGES = {
+    product:
+        '🧪 **Product Testing Mode (Gemini AI)**\n\nDescribe any item or attach a photo, and I\'ll evaluate its materials, hazard level, ₹ recovery value, and best GreenGrid route.\n\nTry: "Broken Samsung phone" or "5kg PET bottles"',
+    doubt:
+        '💬 **Ask Me Anything (Gemini AI)**\n\nAsk any question about GreenGrid, recycling rules, e-waste safety, bidding, GreenCoins, or sustainability!\n\nTry: "How does bidding work?" or "Is Lithium battery hazardous?"',
+};
 
 /* ─── Quick Suggestions ─── */
 const productSuggestions = [
-    '📱 Test my old phone',
-    '💻 Evaluate a laptop',
-    '🔋 Is my battery safe?',
-    '🧴 PET plastic value?',
-    '📰 How much for newspaper?',
-    '🥫 Aluminium can price?',
+    '📱 Broken smartphone value?',
+    '💻 Old laptop PCB recovery?',
+    '🔋 Is a swollen Li-ion battery safe?',
+    '🧴 5kg PET plastic bottle rate?',
+    '📰 10kg old newspaper value?',
+    '🥫 Aluminium cans recycling price?',
 ];
 
 const doubtSuggestions = [
     '❓ What is GreenGrid?',
-    '💰 How do I earn?',
-    '🤝 How does bidding work?',
-    '🆚 How is this different from OLX?',
-    '🛡️ Is it safe?',
-    '♻️ What can I recycle?',
+    '💰 How do I earn ₹ and GreenCoins?',
+    '🤝 How does live bidding work?',
+    '🆚 How is GreenGrid different from OLX?',
+    '📊 How is Green Credit Score calculated?',
+    '♻️ Which materials can I recycle?',
 ];
+
+/* ─── Safe Inline Formatting (**bold**) ─── */
+function renderFormattedLine(line) {
+    const parts = line.split(/(\*\*.*?\*\*)/g);
+    return parts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+            return <strong key={idx}>{part.slice(2, -2)}</strong>;
+        }
+        return <span key={idx}>{part}</span>;
+    });
+}
 
 /* ─── Component ─── */
 export default function ChatbotPage() {
     const [mode, setMode] = useState('product'); // 'product' | 'doubt'
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
+    const [photo, setPhoto] = useState(null);
     const [typing, setTyping] = useState(false);
     const chatRef = useRef(null);
+    const fileRef = useRef(null);
+    const historyRef = useRef([]);
+    const apiReady = isGeminiConfigured();
+
+    const resetChat = (targetMode = mode) => {
+        historyRef.current = [];
+        setPhoto(null);
+        setMessages([{ from: 'bot', text: WELCOME_MESSAGES[targetMode] }]);
+    };
 
     useEffect(() => {
-        // Welcome message on mode switch
-        const welcome = mode === 'product'
-            ? { from: 'bot', text: '🧪 **Product Testing Mode**\n\nTell me what material or product you have, and I\'ll run an AI analysis — hazard level, recovery value, grade, and best routing.\n\nTry: "Test my old phone" or "What\'s a motherboard worth?"' }
-            : { from: 'bot', text: '💬 **Ask Me Anything**\n\nI can answer questions about GreenGrid, recycling, bidding, earning rewards, safety, and more.\n\nTry: "How does bidding work?" or "What is Green Score?"' };
-        setMessages([welcome]);
+        resetChat(mode);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode]);
 
     useEffect(() => {
         if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
     }, [messages, typing]);
 
-    const handleSend = (text) => {
-        const msg = text || input.trim();
-        if (!msg) return;
-        setInput('');
+    const handlePhotoSelect = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => setPhoto(ev.target.result);
+        reader.readAsDataURL(file);
+        e.target.value = '';
+    };
 
-        const userMsg = { from: 'user', text: msg };
+    const handleSend = async (textOverride) => {
+        const msg = (textOverride ?? input).trim();
+        const attachedPhoto = textOverride ? null : photo;
+        if (!msg && !attachedPhoto) return;
+        if (typing) return;
+
+        if (!textOverride) {
+            setInput('');
+            setPhoto(null);
+        }
+
+        const userMsg = {
+            from: 'user',
+            text: msg || 'Analyze this item photo for recycling and value.',
+            photo: attachedPhoto,
+        };
         setMessages(prev => [...prev, userMsg]);
         setTyping(true);
 
-        setTimeout(() => {
-            let reply;
-            if (mode === 'product') {
-                const product = matchProduct(msg);
-                if (product) {
-                    reply = { from: 'bot', text: formatProductResult(product), isResult: true };
-                } else {
-                    reply = { from: 'bot', text: '🤔 I couldn\'t identify that product. Try mentioning specific items like:\n\n• Phone, Laptop, Motherboard\n• Battery, Plastic, Newspaper\n• Glass, Aluminium, Clothes\n\nOr describe what material it\'s made of!' };
-                }
-            } else {
-                const faq = matchFAQ(msg);
-                if (faq) {
-                    reply = { from: 'bot', text: faq.a };
-                } else {
-                    reply = { from: 'bot', text: '🤔 I\'m not sure about that one. Here are topics I can help with:\n\n• How GreenGrid works\n• Bidding & Smart Deal Mode\n• Earning GreenCoins & Cash\n• Safety & Verification\n• Supported materials\n• Green Credit Score\n\nTry asking about any of these!' };
-                }
+        try {
+            const model = getGeminiModel(undefined, SYSTEM_PROMPTS[mode]);
+
+            const recentHistory = historyRef.current.slice(-10);
+            const conversationContext = recentHistory.length
+                ? `Previous conversation:\n${recentHistory.map(h => `${h.role}: ${h.text}`).join('\n')}\n\n`
+                : '';
+
+            const promptText = `${conversationContext}User: ${userMsg.text}`;
+            const parts = [promptText];
+            if (attachedPhoto) {
+                parts.push(dataUrlToGenerativePart(attachedPhoto));
             }
+
+            const result = await model.generateContent(parts);
+            const replyText = result.response.text().trim();
+
+            historyRef.current.push(
+                { role: 'User', text: attachedPhoto ? `${userMsg.text} [attached photo]` : userMsg.text },
+                { role: 'Assistant', text: replyText }
+            );
+
+            setMessages(prev => [
+                ...prev,
+                { from: 'bot', text: replyText, isResult: mode === 'product' },
+            ]);
+        } catch (err) {
+            console.error('Chatbot Gemini error:', err);
+            const hint = !apiReady
+                ? '⚠️ **Gemini API key not configured.**\n\nAdd `VITE_GEMINI_API_KEY=your_key` to the `.env` file in the project root and restart `npm run dev`.'
+                : `⚠️ **AI request failed:** ${err.message || 'Please check your API key, quota, or internet connection.'}`;
+            setMessages(prev => [...prev, { from: 'bot', text: hint }]);
+        } finally {
             setTyping(false);
-            setMessages(prev => [...prev, reply]);
-        }, 1200 + Math.random() * 800);
+        }
     };
 
     const suggestions = mode === 'product' ? productSuggestions : doubtSuggestions;
@@ -148,7 +171,7 @@ export default function ChatbotPage() {
     return (
         <div className="page-container" style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 130px)', padding: '16px 16px 8px' }}>
 
-            {/* Mode Tabs */}
+            {/* Mode Tabs + Reset */}
             <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} style={s.tabRow}>
                 <button
                     className={`tab-pill ${mode === 'product' ? 'active' : ''}`}
@@ -164,7 +187,23 @@ export default function ChatbotPage() {
                 >
                     <HelpCircle size={14} /> Ask Doubts
                 </button>
+                <button
+                    className="tab-pill"
+                    style={{ padding: '8px 10px' }}
+                    onClick={() => resetChat(mode)}
+                    title="Reset conversation"
+                >
+                    <RotateCcw size={14} />
+                </button>
             </motion.div>
+
+            {/* Missing API Key Banner */}
+            {!apiReady && (
+                <div style={s.warnBanner}>
+                    <AlertCircle size={14} color="#f59e0b" style={{ flexShrink: 0 }} />
+                    <span>Gemini API key missing — add <code>VITE_GEMINI_API_KEY</code> in <code>.env</code> and restart Vite.</span>
+                </div>
+            )}
 
             {/* Chat Messages */}
             <div ref={chatRef} style={s.chatArea}>
@@ -187,12 +226,18 @@ export default function ChatbotPage() {
                                 ...(msg.from === 'user' ? s.userBubble : s.botBubble),
                                 ...(msg.isResult ? s.resultBubble : {}),
                             }}>
-                                {msg.text.split('\n').map((line, j) => {
-                                    let rendered = line
-                                        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                                        .replace(/\|(.*?)\|/g, '<span style="color:#94a3b8">|$1|</span>');
-                                    return <p key={j} style={{ margin: line === '' ? 6 : 2 }} dangerouslySetInnerHTML={{ __html: rendered }} />;
-                                })}
+                                {msg.photo && (
+                                    <img
+                                        src={msg.photo}
+                                        alt="Uploaded item"
+                                        style={{ width: '100%', maxHeight: 160, objectFit: 'cover', borderRadius: 10, marginBottom: 8 }}
+                                    />
+                                )}
+                                {msg.text.split('\n').map((line, j) => (
+                                    <p key={j} style={{ margin: line === '' ? 6 : 2 }}>
+                                        {renderFormattedLine(line)}
+                                    </p>
+                                ))}
                             </div>
                             {msg.from === 'user' && (
                                 <div style={s.userIcon}>
@@ -239,23 +284,53 @@ export default function ChatbotPage() {
                 </motion.div>
             )}
 
+            {/* Attached Photo Preview */}
+            {photo && (
+                <div style={s.photoPreviewRow}>
+                    <img src={photo} alt="Preview" style={s.photoThumb} />
+                    <span style={{ fontSize: '0.75rem', color: '#94a3b8', flex: 1 }}>Photo attached for AI analysis</span>
+                    <button onClick={() => setPhoto(null)} style={s.removePhotoBtn} title="Remove photo">
+                        <X size={14} color="#94a3b8" />
+                    </button>
+                </div>
+            )}
+
             {/* Input Bar */}
             <div style={s.inputBar}>
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={handlePhotoSelect}
+                />
+                {mode === 'product' && (
+                    <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        style={s.attachBtn}
+                        title="Attach item photo"
+                        disabled={typing}
+                    >
+                        <ImagePlus size={18} color="#94a3b8" />
+                    </button>
+                )}
                 <input
                     type="text"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                    placeholder={mode === 'product' ? 'Describe your product or material...' : 'Ask any question about GreenGrid...'}
+                    placeholder={mode === 'product' ? 'Describe your item or attach a photo...' : 'Ask any question about GreenGrid...'}
                     style={s.input}
+                    disabled={typing}
                 />
                 <motion.button
                     style={s.sendBtn}
                     onClick={() => handleSend()}
                     whileTap={{ scale: 0.9 }}
-                    disabled={!input.trim()}
+                    disabled={typing || (!input.trim() && !photo)}
                 >
-                    <Send size={18} color={input.trim() ? '#10b981' : '#475569'} />
+                    <Send size={18} color={(input.trim() || photo) && !typing ? '#10b981' : '#475569'} />
                 </motion.button>
             </div>
         </div>
@@ -263,7 +338,13 @@ export default function ChatbotPage() {
 }
 
 const s = {
-    tabRow: { display: 'flex', gap: 8, marginBottom: 12 },
+    tabRow: { display: 'flex', gap: 8, marginBottom: 10 },
+    warnBanner: {
+        display: 'flex', alignItems: 'center', gap: 8,
+        padding: '8px 12px', marginBottom: 10, borderRadius: 10,
+        background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.25)',
+        fontSize: '0.72rem', color: '#fbbf24',
+    },
     chatArea: {
         flex: 1, overflowY: 'auto', paddingRight: 4,
         scrollBehavior: 'smooth',
@@ -306,11 +387,28 @@ const s = {
         display: 'flex', gap: 6, overflowX: 'auto',
         paddingBottom: 8, marginBottom: 4,
     },
+    photoPreviewRow: {
+        display: 'flex', alignItems: 'center', gap: 10,
+        padding: '6px 10px', marginBottom: 6, borderRadius: 12,
+        background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+    },
+    photoThumb: {
+        width: 36, height: 36, borderRadius: 8, objectFit: 'cover',
+    },
+    removePhotoBtn: {
+        background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+    },
     inputBar: {
         display: 'flex', alignItems: 'center', gap: 8,
-        padding: '10px 14px',
+        padding: '8px 12px',
         background: 'rgba(255,255,255,0.04)',
         borderRadius: 16, border: '1px solid rgba(255,255,255,0.08)',
+    },
+    attachBtn: {
+        width: 36, height: 36, borderRadius: '50%',
+        background: 'rgba(255,255,255,0.05)', border: 'none',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        cursor: 'pointer', flexShrink: 0,
     },
     input: {
         flex: 1, background: 'none', border: 'none', outline: 'none',

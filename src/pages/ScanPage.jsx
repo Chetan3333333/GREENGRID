@@ -5,12 +5,14 @@ import {
     Loader2, Sparkles, X, AlertTriangle, TrendingUp, Shield, Gavel, Save
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { useAuth } from '../contexts/AuthContext';
 import { saveItem } from '../services/database';
-
-// Initialize Gemini API
-const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY || '');
+import {
+    isGeminiConfigured,
+    getGeminiModel,
+    dataUrlToGenerativePart,
+    parseGeminiJson,
+} from '../services/gemini';
 
 const categories = [
     { id: 'food', label: 'Food / Organic', icon: Apple, color: '#10b981' },
@@ -117,16 +119,12 @@ export default function ScanPage() {
         }, 1500);
 
         try {
-            // 1. Prepare Image for Gemini
-            // Remove the data:image/jpeg;base64, prefix
-            const base64Data = capturedImageUrl.split(',')[1];
+            if (!isGeminiConfigured()) {
+                throw new Error('Gemini API key not configured. Add VITE_GEMINI_API_KEY in .env and restart the dev server.');
+            }
 
-            const imagePart = {
-                inlineData: {
-                    data: base64Data,
-                    mimeType: "image/jpeg"
-                },
-            };
+            // 1. Prepare Image for Gemini (preserving actual mimeType)
+            const imagePart = dataUrlToGenerativePart(capturedImageUrl);
 
             // 2. Prepare the AI Prompt
             const prompt = `You are an expert waste sorting and recycling AI for GreenGrid. 
@@ -147,13 +145,9 @@ export default function ScanPage() {
             }`;
 
             // 3. Call the Gemini API
-            const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+            const model = getGeminiModel();
             const result = await model.generateContent([prompt, imagePart]);
-            const responseText = result.response.text();
-
-            // Clean up the response if it has backticks
-            let cleanJson = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
-            const parsedResult = JSON.parse(cleanJson);
+            const parsedResult = parseGeminiJson(result.response.text());
 
             clearInterval(interval);
             setAnalyzeStep(4);
@@ -184,7 +178,7 @@ export default function ScanPage() {
         } catch (error) {
             console.error("AI Analysis Failed:", error);
             clearInterval(interval);
-            setErrorMsg('AI Analysis failed. Please check your API key or try another image.');
+            setErrorMsg(error?.message || 'AI Analysis failed. Please check your API key or try another image.');
             setStep('upload');
         }
     };
@@ -208,6 +202,12 @@ export default function ScanPage() {
                     <motion.div key="upload" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
                         <h2 style={s.pageTitle}>AI Material Evaluator</h2>
                         <p style={s.pageDesc}>Scan or upload a required material for value assessment</p>
+
+                        {!isGeminiConfigured() && (
+                            <div style={{ padding: 10, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: 8, color: '#fbbf24', fontSize: '0.78rem', marginTop: 12 }}>
+                                ⚠️ Gemini API key missing — add <code>VITE_GEMINI_API_KEY</code> in <code>.env</code> and restart the dev server.
+                            </div>
+                        )}
 
                         {errorMsg && (
                             <div style={{ padding: 12, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 8, color: '#f87171', fontSize: '0.85rem', marginTop: 16 }}>
