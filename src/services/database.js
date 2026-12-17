@@ -383,6 +383,27 @@ export async function updateFridgeItem(userId, itemId, updates) {
     await update(itemRef, updates);
 }
 
+export function listenToFridgeItems(userId, callback, onError) {
+    if (!userId) return () => {};
+    const fridgeRef = ref(database, `fridge/${userId}`);
+    onValue(
+        fridgeRef,
+        (snapshot) => {
+            const items = [];
+            if (snapshot.exists()) {
+                snapshot.forEach((child) => {
+                    items.push({ id: child.key, ...child.val() });
+                });
+            }
+            callback(items.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate)));
+        },
+        (err) => {
+            if (onError) onError(err);
+        }
+    );
+    return () => off(fridgeRef);
+}
+
 // ============================================
 // 📊 WASTE STATS — Track food saved/wasted
 // ============================================

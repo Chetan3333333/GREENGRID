@@ -1,50 +1,93 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
-
 const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
-const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+
+const GEMINI_ENDPOINTS = [
+    `https://generativelanguage.googleapis.com/v1/models/${DEFAULT_GEMINI_MODEL}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}:generateContent`,
+];
 
 export function isGeminiConfigured() {
-    return Boolean(genAI);
+    return Boolean(apiKey);
 }
 
-export function getGeminiModel(modelName = DEFAULT_GEMINI_MODEL, systemInstruction) {
-    if (!genAI) {
-        throw new Error('Gemini API key not configured. Set VITE_GEMINI_API_KEY in .env (or Vercel Environment Variables) and redeploy.');
-    }
-    const config = { model: modelName };
+function toRestParts(parts, systemInstruction) {
+    const rawParts = Array.isArray(parts) ? parts : [parts];
+    const mapped = rawParts.map((part) => {
+        if (typeof part === 'string') {
+            return { text: part };
+        }
+        if (part?.inlineData) {
+            return {
+                inline_data: {
+                    mime_type: part.inlineData.mimeType,
+                    data: part.inlineData.data,
+                },
+            };
+        }
+        return part;
+    });
+
     if (systemInstruction) {
-        config.systemInstruction = systemInstruction;
+        mapped.unshift({ text: `SYSTEM INSTRUCTIONS:\n${systemInstruction}\n\n` });
     }
-    return genAI.getGenerativeModel(config);
+    return mapped;
 }
 
 /**
- * Call Gemini with automatic model fallback if a model returns 404 / unavailable.
+ * Call Gemini REST API directly using gemini-3.5-flash-lite (v1 with v1beta fallback).
+ * Returns an object compatible with `{ response: { text: () => string } }`.
  */
 export async function generateGeminiContent(parts, systemInstruction) {
+    if (!apiKey) {
+        throw new Error('Gemini API key not configured. Set VITE_GEMINI_API_KEY in .env (or Vercel Environment Variables) and redeploy.');
+    }
+
+    const body = JSON.stringify({
+        contents: [
+            {
+                role: 'user',
+                parts: toRestParts(parts, systemInstruction),
+            },
+        ],
+    });
+
     let lastError;
-    for (const modelName of FALLBACK_MODELS) {
-        try {
-            const model = getGeminiModel(modelName, systemInstruction);
-            return await model.generateContent(parts);
-        } catch (err) {
-            lastError = err;
-            const msg = String(err?.message || '');
-            const isModelNotFound = msg.includes('404') || msg.includes('no longer available') || msg.includes('not found');
-            if (!isModelNotFound) {
-                throw err;
-            }
+    for (const url of GEMINI_ENDPOINTS) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+            },
+            body,
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok) {
+            const text = (payload.candidates?.[0]?.content?.parts || [])
+                .map((p) => p.text || '')
+                .join('');
+            return {
+                response: {
+                    text: () => text,
+                },
+            };
+        }
+
+        const errMsg = payload?.error?.message || `HTTP ${res.status} from ${url}`;
+        lastError = new Error(`[${res.status}] ${errMsg}`);
+        if (res.status !== 404) {
+            throw lastError;
         }
     }
+
     throw lastError;
 }
 
 /**
  * Convert a browser FileReader data URL (e.g. data:image/png;base64,...)
- * into the inlineData object expected by @google/generative-ai.
+ * into the inlineData object expected by Gemini.
  */
 export function dataUrlToGenerativePart(dataUrl) {
     const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl || '');

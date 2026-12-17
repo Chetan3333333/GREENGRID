@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {
     saveFridgeItem, getFridgeItems, deleteFridgeItem,
-    saveWasteLog, getWasteStats
+    saveWasteLog, getWasteStats, listenToFridgeItems
 } from '../services/database';
 import {
     generateGeminiContent,
@@ -111,15 +111,31 @@ export default function ZeroWasteChef({ userId }) {
     const scanFileRef = useRef(null);
     const [fridgeFilter, setFridgeFilter] = useState('all');    // Category filter
     const [shoppingList, setShoppingList] = useState([]);       // Quick re-add list
+    const [fridgeError, setFridgeError] = useState('');
+    const [addingItem, setAddingItem] = useState(false);
 
     // ── Scoreboard State ──
     const [wasteStats, setWasteStats] = useState([]);
 
-    // ── Load data from Firebase when component mounts ──
+    // ── Load data from Firebase in real time when component mounts ──
     useEffect(() => {
         if (!userId) return;
-        loadFridge();
+        setFridgeLoading(true);
+        const unsubFridge = listenToFridgeItems(
+            userId,
+            (items) => {
+                setFridgeItems(items);
+                setFridgeError('');
+                setFridgeLoading(false);
+            },
+            (err) => {
+                console.error('Failed to listen to fridge:', err);
+                setFridgeError(err?.message || 'Permission denied reading Fridge from Firebase.');
+                setFridgeLoading(false);
+            }
+        );
         loadStats();
+        return unsubFridge;
     }, [userId]);
 
     // Auto-scroll chat to bottom when new messages appear
@@ -276,44 +292,62 @@ export default function ZeroWasteChef({ userId }) {
 
     // ── Fridge: Add item manually ──
     async function addItemToFridge() {
-        if (!newItemName.trim()) return;
-        const expDate = newItemExpiry || (() => {
-            const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().split('T')[0];
-        })();
-        await saveFridgeItem(userId, {
-            name: newItemName.trim(),
-            emoji: categoryEmoji(newItemCategory),
-            category: newItemCategory,
-            quantity: newItemQty || '1',
-            expiryDate: expDate,
-            preservationTip: '',
-        });
-        setNewItemName('');
-        setNewItemExpiry('');
-        setNewItemQty('');
-        setNewItemCategory('other');
-        setShowAddForm(false);
-        await loadFridge();
+        if (!newItemName.trim() || addingItem) return;
+        setAddingItem(true);
+        setFridgeError('');
+        try {
+            const expDate = newItemExpiry || (() => {
+                const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().split('T')[0];
+            })();
+            await saveFridgeItem(userId, {
+                name: newItemName.trim(),
+                emoji: categoryEmoji(newItemCategory),
+                category: newItemCategory,
+                quantity: newItemQty || '1',
+                expiryDate: expDate,
+                preservationTip: '',
+            });
+            setNewItemName('');
+            setNewItemExpiry('');
+            setNewItemQty('');
+            setNewItemCategory('other');
+            setShowAddForm(false);
+        } catch (err) {
+            console.error('Add to fridge failed:', err);
+            setFridgeError(err?.message || 'Could not save to Firebase. Check Realtime Database Rules.');
+        } finally {
+            setAddingItem(false);
+        }
     }
 
     // ── Fridge: Mark as used or wasted ──
     async function handleUsed(item) {
-        await deleteFridgeItem(userId, item.id);
-        await saveWasteLog(userId, { itemName: item.name, action: 'used', weight: item.quantity, co2Saved: 0.5 });
-        // Add to shopping list for quick re-add
-        setShoppingList(prev => {
-            if (prev.find(s => s.name === item.name)) return prev;
-            return [...prev, { name: item.name, emoji: item.emoji, category: item.category, quantity: item.quantity }].slice(-10);
-        });
-        await loadFridge();
-        await loadStats();
+        try {
+            setFridgeError('');
+            await deleteFridgeItem(userId, item.id);
+            await saveWasteLog(userId, { itemName: item.name, action: 'used', weight: item.quantity, co2Saved: 0.5 });
+            // Add to shopping list for quick re-add
+            setShoppingList(prev => {
+                if (prev.find(s => s.name === item.name)) return prev;
+                return [...prev, { name: item.name, emoji: item.emoji, category: item.category, quantity: item.quantity }].slice(-10);
+            });
+            await loadStats();
+        } catch (err) {
+            console.error('Handle used failed:', err);
+            setFridgeError(err?.message || 'Failed to update item.');
+        }
     }
 
     async function handleWasted(item) {
-        await deleteFridgeItem(userId, item.id);
-        await saveWasteLog(userId, { itemName: item.name, action: 'wasted', weight: item.quantity, co2Saved: 0 });
-        await loadFridge();
-        await loadStats();
+        try {
+            setFridgeError('');
+            await deleteFridgeItem(userId, item.id);
+            await saveWasteLog(userId, { itemName: item.name, action: 'wasted', weight: item.quantity, co2Saved: 0 });
+            await loadStats();
+        } catch (err) {
+            console.error('Handle wasted failed:', err);
+            setFridgeError(err?.message || 'Failed to update item.');
+        }
     }
 
     // ── Use It All: send every fridge item to Chef AI ──
@@ -604,6 +638,14 @@ export default function ZeroWasteChef({ userId }) {
                 return (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
+                        {fridgeError && (
+                            <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#f87171', fontSize: '0.74rem', lineHeight: 1.4 }}>
+                                ⚠️ <strong>Database Error:</strong> {fridgeError}
+                                <br />
+                                <span style={{ color: '#fca5a5' }}>If this says Permission denied, open Firebase Console → Realtime Database → Rules and allow authenticated users (`auth != null`).</span>
+                            </div>
+                        )}
+
                         {/* ── 1. Fridge Summary Card ── */}
                         <div className="card" style={{ padding: 14, background: 'linear-gradient(135deg, rgba(99,102,241,0.08), rgba(59,130,246,0.04))', border: '1px solid rgba(99,102,241,0.15)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
@@ -687,8 +729,8 @@ export default function ZeroWasteChef({ userId }) {
                                             </button>
                                         ))}
                                     </div>
-                                    <button className="btn btn-sm btn-primary" onClick={addItemToFridge} disabled={!newItemName.trim()} style={{ fontSize: '0.75rem' }}>
-                                        ✅ Add to Fridge
+                                    <button className="btn btn-sm btn-primary" onClick={addItemToFridge} disabled={!newItemName.trim() || addingItem} style={{ fontSize: '0.75rem' }}>
+                                        {addingItem ? '⏳ Saving to Fridge...' : '✅ Add to Fridge'}
                                     </button>
                                 </div>
                             </div>
