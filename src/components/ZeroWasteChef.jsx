@@ -9,7 +9,7 @@ import {
     saveWasteLog, getWasteStats
 } from '../services/database';
 import {
-    getGeminiModel,
+    generateGeminiContent,
     dataUrlToGenerativePart,
     parseGeminiJson,
 } from '../services/gemini';
@@ -154,8 +154,6 @@ export default function ZeroWasteChef({ userId }) {
         setChatLoading(true);
 
         try {
-            const model = getGeminiModel();
-
             // Build the prompt parts array
             // For text-only: just send the text prompt
             // For text+photo: send [text, imageData] together
@@ -177,7 +175,7 @@ export default function ZeroWasteChef({ userId }) {
                 parts.push(dataUrlToGenerativePart(photoBase64));
             }
 
-            const result = await model.generateContent(parts);
+            const result = await generateGeminiContent(parts);
             const aiReply = result.response.text();
 
             chatHistory.current.push({ role: 'User', text: text || '[Photo sent]' });
@@ -228,8 +226,7 @@ export default function ZeroWasteChef({ userId }) {
                 Categories: vegetable, fruit, dairy, grain, protein, packaged, cooked, other.
                 Be accurate with expiry estimates for Indian climate.`;
 
-                    const model = getGeminiModel();
-                    const result = await model.generateContent([prompt, imagePart]);
+                    const result = await generateGeminiContent([prompt, imagePart]);
                     const items = parseGeminiJson(result.response.text());
 
                     // Save each detected item to Firebase

@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { saveItem } from '../services/database';
 import {
     isGeminiConfigured,
-    getGeminiModel,
+    generateGeminiContent,
     dataUrlToGenerativePart,
     parseGeminiJson,
 } from '../services/gemini';
@@ -145,8 +145,7 @@ export default function ScanPage() {
             }`;
 
             // 3. Call the Gemini API
-            const model = getGeminiModel();
-            const result = await model.generateContent([prompt, imagePart]);
+            const result = await generateGeminiContent([prompt, imagePart]);
             const parsedResult = parseGeminiJson(result.response.text());
 
             clearInterval(interval);

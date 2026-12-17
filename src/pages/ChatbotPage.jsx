@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {
     isGeminiConfigured,
-    getGeminiModel,
+    generateGeminiContent,
     dataUrlToGenerativePart,
 } from '../services/gemini';
 
@@ -130,8 +130,6 @@ export default function ChatbotPage() {
         setTyping(true);
 
         try {
-            const model = getGeminiModel(undefined, SYSTEM_PROMPTS[mode]);
-
             const recentHistory = historyRef.current.slice(-10);
             const conversationContext = recentHistory.length
                 ? `Previous conversation:\n${recentHistory.map(h => `${h.role}: ${h.text}`).join('\n')}\n\n`
@@ -143,7 +141,7 @@ export default function ChatbotPage() {
                 parts.push(dataUrlToGenerativePart(attachedPhoto));
             }
 
-            const result = await model.generateContent(parts);
+            const result = await generateGeminiContent(parts, SYSTEM_PROMPTS[mode]);
             const replyText = result.response.text().trim();
 
             historyRef.current.push(

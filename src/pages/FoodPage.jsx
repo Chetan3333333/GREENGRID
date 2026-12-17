@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import ZeroWasteChef from '../components/ZeroWasteChef';
 import CompostWizard from '../components/CompostWizard';
 import {
-    getGeminiModel,
+    generateGeminiContent,
     dataUrlToGenerativePart,
     parseGeminiJson,
 } from '../services/gemini';
@@ -167,8 +167,7 @@ export default function FoodPage() {
                 "safeForDonation": true or false,
                 "safetyNote": "This food appears fresh and safe for donation" (1 sentence)
             }`;
-            const model = getGeminiModel();
-            const result = await model.generateContent([prompt, imagePart]);
+            const result = await generateGeminiContent([prompt, imagePart]);
             const parsed = parseGeminiJson(result.response.text());
             setAiResult(parsed);
             // Auto-fill form fields
@@ -195,8 +194,7 @@ export default function FoodPage() {
                 { "name": "Smoothie", "emoji": "\ud83e\udd64", "time": "5 min", "difficulty": "Easy", "ingredients": "milk, honey, ice", "steps": "1. Blend all ingredients. 2. Serve cold." },
                 { "name": "Pancakes", "emoji": "\ud83e\udd5e", "time": "15 min", "difficulty": "Easy", "ingredients": "flour, milk, butter", "steps": "1. Mix batter. 2. Cook on pan. 3. Serve with syrup." }
             ]`;
-            const model = getGeminiModel();
-            const result = await model.generateContent([prompt, imagePart]);
+            const result = await generateGeminiContent([prompt, imagePart]);
             setRecipeResult(parseGeminiJson(result.response.text()));
         } catch (err) {
             console.error('Recipe AI failed:', err);

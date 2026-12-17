@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { saveCompostEntry, getCompostEntries, updateCompostStatus, addTransaction, updateUserStats } from '../services/database';
 import {
-    getGeminiModel,
+    generateGeminiContent,
     dataUrlToGenerativePart,
     parseGeminiJson,
 } from '../services/gemini';
@@ -154,14 +154,13 @@ export default function CompostWizard({ userId }) {
             const base64 = ev.target.result;
             setWastePhoto(base64);
             try {
-                const model = getGeminiModel();
                 const prompt = `Analyze this photo of waste/food scraps. For each item you see, classify it as:
                 - "green" (nitrogen-rich: fresh peels, veggie scraps, coffee grounds)
                 - "brown" (carbon-rich: dry leaves, cardboard, paper)
                 - "reject" (NOT compostable: meat, dairy, plastic, metal)
                 Respond in JSON array format: [{"name": "item", "type": "green|brown|reject", "emoji": "🍌"}]`;
                 const imagePart = dataUrlToGenerativePart(base64);
-                const result = await model.generateContent([prompt, imagePart]);
+                const result = await generateGeminiContent([prompt, imagePart]);
                 setAiScanResult(parseGeminiJson(result.response.text()));
             } catch (err) {
                 console.error('AI scan error:', err);
