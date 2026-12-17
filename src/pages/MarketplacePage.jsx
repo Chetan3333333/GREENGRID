@@ -6,7 +6,7 @@ import {
     TrendingUp, Shield, Package, ChevronRight, Timer, Loader2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { listenToItems } from '../services/database';
+import { listenToItems, spendGreenCoins } from '../services/database';
 
 const fadeUp = (d = 0) => ({
     initial: { opacity: 0, y: 18 },
@@ -43,11 +43,29 @@ export default function MarketplacePage() {
     const [search, setSearch] = useState('');
     const [liveItems, setLiveItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [redeemMsg, setRedeemMsg] = useState('');
+    const [redeemErr, setRedeemErr] = useState('');
+    const [redeemingItem, setRedeemingItem] = useState(null);
     const navigate = useNavigate();
-    const { userProfile } = useAuth();
+    const { currentUser, userProfile, fetchUserProfile } = useAuth();
 
     const greenCoins = userProfile?.greenCoins ?? 0;
     const isMerchant = userProfile?.role === 'merchant';
+
+    async function handleRedeemProduct(product) {
+        if (!currentUser || redeemingItem) return;
+        setRedeemMsg('');
+        setRedeemErr('');
+        setRedeemingItem(product.name);
+        try {
+            await spendGreenCoins(currentUser.uid, product.name, product.price, product.emoji);
+            await fetchUserProfile(currentUser.uid);
+            setRedeemMsg(`Redeemed ${product.emoji} ${product.name} for ${product.price} GreenCoins!`);
+        } catch (err) {
+            setRedeemErr(err?.message || 'Redemption failed.');
+        }
+        setRedeemingItem(null);
+    }
 
     // Listen for real-time items from the database
     useEffect(() => {
@@ -217,6 +235,17 @@ export default function MarketplacePage() {
                         </div>
                     </div>
 
+                    {redeemMsg && (
+                        <div style={{ padding: '10px 12px', marginBottom: 12, borderRadius: 10, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)', color: '#34d399', fontSize: '0.78rem' }}>
+                            ✅ {redeemMsg}
+                        </div>
+                    )}
+                    {redeemErr && (
+                        <div style={{ padding: '10px 12px', marginBottom: 12, borderRadius: 10, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)', color: '#f87171', fontSize: '0.78rem' }}>
+                            ⚠️ {redeemErr}
+                        </div>
+                    )}
+
                     {/* Search */}
                     <div style={s.searchWrap}>
                         <Search size={16} color="#64748b" />
@@ -255,7 +284,8 @@ export default function MarketplacePage() {
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ delay: i * 0.04 }}
                                 whileTap={{ scale: 0.97 }}
-                                style={{ cursor: 'pointer' }}
+                                onClick={() => handleRedeemProduct(p)}
+                                style={{ cursor: 'pointer', opacity: redeemingItem === p.name ? 0.6 : 1 }}
                             >
                                 <div className="product-image">
                                     <span style={{ fontSize: '2.5rem' }}>{p.emoji}</span>

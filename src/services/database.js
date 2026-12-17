@@ -268,6 +268,28 @@ export async function updateUserStats(userId, increments) {
 }
 
 /**
+ * Redeem / spend GreenCoins in Eco Shop or Wallet
+ */
+export async function spendGreenCoins(userId, itemName, cost, emoji = '🛍️') {
+    const userRef = ref(database, `users/${userId}`);
+    const snapshot = await get(userRef);
+    const current = snapshot.exists() ? snapshot.val() : { greenCoins: 0 };
+    const currentCoins = current.greenCoins || 0;
+    if (currentCoins < cost) {
+        throw new Error(`Not enough GreenCoins (need ${cost}, have ${currentCoins}).`);
+    }
+    const remainingCoins = currentCoins - cost;
+    await update(userRef, { greenCoins: remainingCoins });
+    await addTransaction(userId, {
+        type: 'spend',
+        coins: cost,
+        reason: `Redeemed: ${itemName}`,
+        emoji,
+    });
+    return { remainingCoins };
+}
+
+/**
  * Get user profile data
  */
 export async function getUserProfile(userId) {

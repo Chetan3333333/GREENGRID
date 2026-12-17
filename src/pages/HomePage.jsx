@@ -7,7 +7,7 @@ import {
     Shield, Package, Users, Bot
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { getUserTransactions, calculateGreenScore } from '../services/database';
+import { getUserTransactions, getListedItems, calculateGreenScore } from '../services/database';
 
 const fadeUp = (d = 0) => ({
     initial: { opacity: 0, y: 18 },
@@ -19,18 +19,28 @@ export default function HomePage() {
     const navigate = useNavigate();
     const { currentUser, userProfile } = useAuth();
     const [recentActivity, setRecentActivity] = useState([]);
+    const [liveStats, setLiveStats] = useState({ totalListings: 0, openListings: 0 });
 
     const displayName = userProfile?.name || currentUser?.displayName || 'Green Hero';
     const greenCoins = userProfile?.greenCoins ?? 0;
     const greenScore = calculateGreenScore(userProfile);
+    const co2Reduced = userProfile?.co2Reduced ?? 0;
+    const itemsRecycled = userProfile?.itemsRecycled ?? 0;
 
-    // Load recent transactions for Recent Activity section
+    // Load recent transactions & live platform listing count
     useEffect(() => {
         async function loadRecent() {
             if (!currentUser) return;
             try {
-                const txs = await getUserTransactions(currentUser.uid);
+                const [txs, items] = await Promise.all([
+                    getUserTransactions(currentUser.uid),
+                    getListedItems(),
+                ]);
                 setRecentActivity(txs.slice(0, 5));
+                setLiveStats({
+                    totalListings: items.length,
+                    openListings: items.filter(i => i.status !== 'sold').length,
+                });
             } catch (err) {
                 console.error('Failed to load activity:', err);
             }
@@ -72,9 +82,9 @@ export default function HomePage() {
             <motion.div {...fadeUp(0.15)} className="card card-sm" style={{ marginBottom: 16, background: 'rgba(16,185,129,0.04)', border: '1px solid rgba(16,185,129,0.12)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'center' }}>
                     {[
-                        { val: '12.4T', label: 'Materials Recovered', icon: Package },
-                        { val: '2.8T', label: 'CO₂ Saved', icon: Leaf },
-                        { val: '340+', label: 'Certified Merchants', icon: Shield },
+                        { val: String(itemsRecycled), label: 'Items Recycled', icon: Package },
+                        { val: `${co2Reduced} kg`, label: 'CO₂ Saved', icon: Leaf },
+                        { val: `${liveStats.openListings}/${liveStats.totalListings}`, label: 'Live Exchange', icon: Shield },
                     ].map((stat, i) => (
                         <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
                             <stat.icon size={16} color="#10b981" />
@@ -185,7 +195,7 @@ export default function HomePage() {
             <motion.div {...fadeUp(0.5)}>
                 <div className="section-header" style={{ marginTop: 8 }}>
                     <span className="section-title">Recent Activity</span>
-                    <span className="section-link">View all</span>
+                    <span className="section-link" style={{ cursor: 'pointer' }} onClick={() => navigate('/activity')}>View all</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {recentActivity.length === 0 ? (

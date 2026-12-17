@@ -22,7 +22,7 @@ export default function Header({ title }) {
                     )}
                     <h1 style={styles.title}>{title}</h1>
                 </div>
-                <button style={styles.bellBtn} onClick={() => { }}>
+                <button style={styles.bellBtn} onClick={() => navigate('/activity')} title="Recent Activity">
                     <Bell size={20} />
                     <span style={styles.dot} />
                 </button>

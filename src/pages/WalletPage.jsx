@@ -4,8 +4,9 @@ import {
     Wallet, TrendingUp, TrendingDown, Coins, Gift, IndianRupee,
     ChevronRight, ArrowUpRight, ArrowDownLeft, Gavel, Leaf, Loader2, Banknote
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { getUserTransactions, getUserDonations } from '../services/database';
+import { getUserTransactions, getUserDonations, spendGreenCoins } from '../services/database';
 
 const fadeUp = (d = 0) => ({
     initial: { opacity: 0, y: 18 },
@@ -32,11 +33,30 @@ function timeAgo(dateStr) {
 }
 
 export default function WalletPage() {
-    const { currentUser, userProfile } = useAuth();
+    const navigate = useNavigate();
+    const { currentUser, userProfile, fetchUserProfile } = useAuth();
     const [filter, setFilter] = useState('all');
     const [transactions, setTransactions] = useState([]);
     const [loading, setLoading] = useState(true);
     const [pendingDonations, setPendingDonations] = useState([]);
+    const [redeemFeedback, setRedeemFeedback] = useState('');
+    const [redeeming, setRedeeming] = useState(false);
+
+    async function handleRedeem(item) {
+        if (!currentUser || redeeming) return;
+        setRedeeming(true);
+        setRedeemFeedback('');
+        try {
+            await spendGreenCoins(currentUser.uid, item.name, item.coins, item.emoji);
+            await fetchUserProfile(currentUser.uid);
+            const txs = await getUserTransactions(currentUser.uid);
+            setTransactions(txs);
+            setRedeemFeedback(`✅ Redeemed ${item.emoji} ${item.name} (-${item.coins} coins)`);
+        } catch (err) {
+            setRedeemFeedback(`⚠️ ${err?.message || 'Could not redeem item.'}`);
+        }
+        setRedeeming(false);
+    }
 
     const greenCoins = userProfile?.greenCoins ?? 0;
 
@@ -298,8 +318,13 @@ export default function WalletPage() {
             <motion.div {...fadeUp(0.3)} style={{ marginTop: 20 }}>
                 <div className="section-header">
                     <span className="section-title">Redeem GreenCoins</span>
-                    <span className="section-link">View all</span>
+                    <span className="section-link" style={{ cursor: 'pointer' }} onClick={() => navigate('/marketplace')}>View all</span>
                 </div>
+                {redeemFeedback && (
+                    <div style={{ padding: '8px 12px', marginBottom: 10, borderRadius: 10, background: redeemFeedback.startsWith('✅') ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)', border: `1px solid ${redeemFeedback.startsWith('✅') ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.25)'}`, fontSize: '0.76rem', color: redeemFeedback.startsWith('✅') ? '#34d399' : '#f87171' }}>
+                        {redeemFeedback}
+                    </div>
+                )}
                 <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
                     {redeemOptions.map((item, i) => (
                         <motion.div
@@ -307,6 +332,7 @@ export default function WalletPage() {
                             className="card card-sm"
                             style={s.redeemCard}
                             whileTap={{ scale: 0.96 }}
+                            onClick={() => handleRedeem(item)}
                         >
                             <span style={{ fontSize: '2rem' }}>{item.emoji}</span>
                             <p style={{ fontWeight: 600, fontSize: '0.78rem', marginTop: 6 }}>{item.name}</p>

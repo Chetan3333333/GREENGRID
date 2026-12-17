@@ -192,8 +192,8 @@ export default function CompostWizard({ userId }) {
                 greenCount, brownCount,
             });
             setLastEntryId(entryId);
-            await addTransaction(userId, { type: 'earned', amount: 100, description: 'Compost submission reward', category: 'compost' });
-            await updateUserStats(userId, { greenCoins: 100, co2Saved: 1.8, itemsRecycled: 1 });
+            await addTransaction(userId, { type: 'earn', coins: 100, reason: 'Compost submission reward', emoji: '🌱' });
+            await updateUserStats(userId, { greenCoins: 100, co2Reduced: 1.8, itemsRecycled: 1 });
             setStep(5);
         } catch (err) {
             console.error('Save error:', err);
