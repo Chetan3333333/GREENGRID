@@ -167,7 +167,7 @@ export default function ChatbotPage() {
     const suggestions = mode === 'product' ? productSuggestions : doubtSuggestions;
 
     return (
-        <div className="page-container" style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 130px)', padding: '16px 16px 8px' }}>
+        <div className="page-container" style={{ display: 'flex', flexDirection: 'column', height: '100dvh', paddingTop: 'calc(var(--header-height) + 12px)', paddingBottom: 'calc(var(--nav-height) + 10px)' }}>
 
             {/* Mode Tabs + Reset */}
             <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} style={s.tabRow}>
